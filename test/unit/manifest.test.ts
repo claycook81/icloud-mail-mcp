@@ -77,7 +77,7 @@ describe('manifest.json tools and prompts', () => {
 
   it('equals the tools a server with every feature enabled actually registers, and covers every mode', async () => {
     const quiet = createLogger({ level: 'error', sink: () => undefined });
-    const env = { ICLOUD_EMAIL: 'me@icloud.com', ICLOUD_APP_PASSWORD: 'x', MAIL_AUDIT_LOG: 'off', MAIL_ALLOW_PERMANENT_DELETE: 'true' };
+    const env = { ICLOUD_EMAIL: 'me@icloud.com', ICLOUD_APP_PASSWORD: 'x', MAIL_AUDIT_LOG: 'off', MAIL_ALLOW_PERMANENT_DELETE: 'true', CALENDAR_WRITE_TO: 'Family' };
     const svc = new MailService(loadConfig(env, { platform: 'linux', home: root }), { logger: quiet, platform: 'linux' });
     const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
     await buildServer(svc).connect(serverSide);
