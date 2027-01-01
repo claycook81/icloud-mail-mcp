@@ -220,7 +220,7 @@ export class CalDavClient {
   }
 
   /** One request with redirects followed (same method; only to allowed hosts). */
-  async request(method: string, url: URL, options: { depth?: '0' | '1'; body?: string; contentType?: string; accept?: string } = {}): Promise<HttpResponse & { url: URL }> {
+  async request(method: string, url: URL, options: { depth?: '0' | '1'; body?: string; contentType?: string; accept?: string; ifNoneMatch?: '*'; ifMatch?: string } = {}): Promise<HttpResponse & { url: URL }> {
     const { password } = await this.opts.credentials.getPassword();
     const user = this.opts.user();
     const auth = `Basic ${Buffer.from(`${user}:${password}`, 'utf8').toString('base64')}`;
@@ -239,6 +239,8 @@ export class CalDavClient {
         Accept: options.accept ?? 'application/xml, text/xml;q=0.9, */*;q=0.1',
       };
       if (options.depth !== undefined) headers['Depth'] = options.depth;
+      if (options.ifNoneMatch !== undefined) headers['If-None-Match'] = options.ifNoneMatch;
+      if (options.ifMatch !== undefined) headers['If-Match'] = options.ifMatch;
       if (options.body !== undefined) {
         headers['Content-Type'] = options.contentType ?? 'application/xml; charset=utf-8';
         headers['Content-Length'] = String(Buffer.byteLength(options.body, 'utf8'));
@@ -428,6 +430,31 @@ export class CalDavClient {
     if (!/BEGIN:VCALENDAR/i.test(res.body)) throw new MailError('SERVER', 'The calendar server did not return calendar data for this event.');
     const etag = res.headers.etag;
     return { href: canonicalPath(url.pathname), etag: typeof etag === 'string' ? etag : null, data: res.body };
+  }
+
+  /**
+   * Create one NEW calendar object. `If-None-Match: *` makes the server refuse (412) when an object
+   * with this name exists, so this can never overwrite or change an event.
+   */
+  async createObject(calendar: CalendarInfo, fileName: string, data: string): Promise<{ href: string; created: boolean }> {
+    if (!/^[A-Za-z0-9-]+\.ics$/.test(fileName)) throw new MailError('INTERNAL', 'Unexpected calendar object name.');
+    const home = await this.discover();
+    const url = new URL(calendar.href + fileName, home);
+    const res = await this.request('PUT', url, { body: data, contentType: 'text/calendar; charset=utf-8', ifNoneMatch: '*' });
+    const href = canonicalPath(url.pathname);
+    if (res.status === 412) return { href, created: false };
+    if (res.status !== 201 && res.status !== 204 && res.status !== 200) this.fail(res.status, `adding the event to "${calendar.name}"`, res.url.host, res.body);
+    return { href, created: true };
+  }
+
+  /** Replace (data) or delete (null) an event, only if it is still the version that was read. */
+  async changeObject(object: CalendarObject, data: string | null): Promise<void> {
+    if (!object.etag) throw new MailError('SERVER', 'The calendar server gave no version for this event, so it cannot be changed safely.');
+    const url = await this.resolveEventHref(object.href);
+    const what = data === null ? 'the event deletion' : 'the event change';
+    const res = await this.request(data === null ? 'DELETE' : 'PUT', url, { ifMatch: object.etag, ...(data === null ? {} : { body: data, contentType: 'text/calendar; charset=utf-8' }) });
+    if (res.status === 412) throw new MailError('CONFLICT', 'Someone changed this event in the meantime, so nothing was done; read it again with get_event and retry.');
+    if (![200, 201, 204].includes(res.status)) this.fail(res.status, what, res.url.host, res.body);
   }
 }
 
