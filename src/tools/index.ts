@@ -4,7 +4,8 @@
  * - mailbox changes and save_draft: unless MAIL_READ_ONLY;
  * - send tools: MAIL_ALLOW_SEND and not read-only;
  * - delete_messages_permanently: MAIL_ALLOW_PERMANENT_DELETE and not read-only;
- * - calendar tools (read-only): CALENDAR_ENABLED, including in read-only mode.
+ * - calendar tools (read-only): CALENDAR_ENABLED, including in read-only mode;
+ * - create_event, update_event, delete_event: CALENDAR_WRITE_TO is set, CALENDAR_ENABLED is on and not read-only.
  *
  * With an invalid configuration the same rules apply to the (defaulted) switches, so the tools are
  * still listed and every call explains what to fix.
@@ -12,7 +13,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { effectiveFeatures } from '../config.js';
 import { ATTACHMENT_TOOL_NAMES, registerAttachmentTools } from './attachments.js';
-import { CALENDAR_TOOL_NAMES, registerCalendarTools } from './calendar.js';
+import { CALENDAR_WRITE_TOOL_NAMES, CALENDAR_TOOL_NAMES, registerCalendarWriteTools, registerCalendarTools } from './calendar.js';
 import type { ToolRuntime } from './common.js';
 import { DELETE_TOOL_NAMES, registerDeleteTools } from './delete.js';
 import { DRAFT_TOOL_NAMES, registerDraftTools } from './drafts.js';
@@ -33,6 +34,7 @@ export const TOOL_GROUPS = {
   send: SEND_TOOL_NAMES,
   delete: DELETE_TOOL_NAMES,
   calendar: CALENDAR_TOOL_NAMES,
+  calendarWrite: CALENDAR_WRITE_TOOL_NAMES,
 } as const;
 
 export const ALL_TOOL_NAMES: readonly string[] = Object.values(TOOL_GROUPS).flat();
@@ -47,6 +49,7 @@ export function toolNamesFor(features: Features): string[] {
     ...(features.send ? SEND_TOOL_NAMES : []),
     ...(features.permanentDelete ? DELETE_TOOL_NAMES : []),
     ...(features.calendar ? CALENDAR_TOOL_NAMES : []),
+    ...(features.calendarWrite ? CALENDAR_WRITE_TOOL_NAMES : []),
   ];
 }
 
@@ -59,4 +62,5 @@ export function registerTools(server: McpServer, rt: ToolRuntime): void {
   if (f.send) registerSendTools(server, rt);
   if (f.permanentDelete) registerDeleteTools(server, rt);
   if (f.calendar) registerCalendarTools(server, rt);
+  if (f.calendarWrite) registerCalendarWriteTools(server, rt);
 }
