@@ -69,8 +69,9 @@ Access and login follow the pattern of your buxfer-mcp:
 | Audit trail | `~/Library/Logs/icloud-mail-mcp/audit.jsonl` | Vercel logs (lines start with `icloud-mail-audit`) |
 | Time limit per tool call | 120 s | 50 s at most (the Vercel function may run 60 s) |
 
-All 22 tools (19 mail, 3 calendar) are available in both, with the same names. Permanent delete
-stays off unless you set `MAIL_ALLOW_PERMANENT_DELETE=true`. The calendar tools only read; set
+All 25 tools (19 mail, 6 calendar) are available in both, with the same names. Permanent delete
+stays off unless you set `MAIL_ALLOW_PERMANENT_DELETE=true`. The calendar tools only read, unless
+you set `CALENDAR_WRITE_TO`; set
 `CALENDAR_ENABLED=false` to remove them from the connector. Event times are shown in
 `MAIL_TIMEZONE`, so set it (Vercel runs in UTC).
 
@@ -137,6 +138,9 @@ Optional settings work exactly as in the Mac version, e.g.:
   (defaults 30 / 150 / 500);
 - `MAIL_ALLOW_PERMANENT_DELETE=true`;
 - `CALENDAR_ENABLED=false` to leave out the calendar tools;
+- `CALENDAR_WRITE_TO=Family` (a calendar's name or id) to add `create_event`, `update_event` and
+  `delete_event` for that one calendar; every other calendar stays read-only. Guests receive real
+  invitations from Apple, whatever `MAIL_ALLOW_SEND` says. Off when unset or in read-only mode;
 - `MAIL_FORWARD_ALWAYS_ALLOW=true`, so forwarding can be *Always allow* in Claude. The connector
   may switch it to that on its own; set it to *Needs approval* to keep being asked. The README's
   Guardrails explain the risk.

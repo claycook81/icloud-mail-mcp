@@ -77,6 +77,8 @@ export interface Config {
   tlsCaFile: string | undefined;
   /** CALENDAR_ENABLED: register the read-only calendar tools (CalDAV). */
   calendarEnabled: boolean;
+  /** CALENDAR_WRITE_TO: the one calendar (name or id) the event tools may change; unset = no such tools. */
+  calendarWriteTo: string | undefined;
   /** CalDAV server (CALDAV_URL, https only; default iCloud). */
   caldavUrl: string;
 }
@@ -488,6 +490,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadCo
     warnings.push('SMTP_REQUIRE_TLS=false: the SMTP login (with the app-specific password) may be sent unencrypted if the server does not offer STARTTLS. Use this only for local testing.');
   }
   const calendarEnabled = bool('CALENDAR_ENABLED', true);
+  const calendarWriteTo = str('CALENDAR_WRITE_TO')?.trim() || undefined;
+  if (calendarWriteTo && !calendarEnabled) warnings.push('CALENDAR_WRITE_TO has no effect while CALENDAR_ENABLED is off.');
   const caldavRaw = str('CALDAV_URL');
   let caldavUrl = 'https://caldav.icloud.com';
   if (caldavRaw !== undefined) {
@@ -539,6 +543,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadCo
     smtp,
     tlsCaFile,
     calendarEnabled,
+    calendarWriteTo,
     caldavUrl,
   };
   return { config, errors, warnings };
@@ -556,6 +561,7 @@ export function effectiveFeatures(config: Config): {
   drafts: boolean;
   mailboxChanges: boolean;
   calendar: boolean;
+  calendarWrite: boolean;
 } {
   return {
     readOnly: config.readOnly,
@@ -565,6 +571,7 @@ export function effectiveFeatures(config: Config): {
     mailboxChanges: !config.readOnly,
     // The calendar tools only read, so read-only mode leaves them on.
     calendar: config.calendarEnabled,
+    calendarWrite: config.calendarEnabled && config.calendarWriteTo !== undefined && !config.readOnly,
   };
 }
 

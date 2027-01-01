@@ -58,15 +58,17 @@ function audit(): Array<Record<string, unknown>> {
 }
 
 describe('tool catalogue', () => {
-  it('has 22 unique tool names in seven groups', () => {
-    expect(ALL_TOOL_NAMES).toHaveLength(22);
-    expect(new Set(ALL_TOOL_NAMES).size).toBe(22);
-    expect(Object.keys(TOOL_GROUPS)).toEqual(['read', 'attachments', 'mailbox', 'drafts', 'send', 'delete', 'calendar']);
+  it('has 25 unique tool names in eight groups', () => {
+    expect(ALL_TOOL_NAMES).toHaveLength(25);
+    expect(new Set(ALL_TOOL_NAMES).size).toBe(25);
+    expect(Object.keys(TOOL_GROUPS)).toEqual(['read', 'attachments', 'mailbox', 'drafts', 'send', 'delete', 'calendar', 'calendarWrite']);
   });
 
   it.each([
     [{}, 21],
     [{ MAIL_ALLOW_PERMANENT_DELETE: 'true' }, 22],
+    [{ CALENDAR_WRITE_TO: 'Family' }, 24],
+    [{ CALENDAR_WRITE_TO: 'Family', MAIL_READ_ONLY: 'true' }, 9],
     [{ MAIL_ALLOW_SEND: 'false' }, 17],
     [{ MAIL_READ_ONLY: 'true', MAIL_ALLOW_PERMANENT_DELETE: 'true' }, 9],
     [{ CALENDAR_ENABLED: 'false' }, 18],

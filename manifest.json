@@ -134,6 +134,18 @@
     {
       "name": "get_event",
       "description": "Read one calendar event: times, location, notes, attendees, alerts and repeat rule (read-only)"
+    },
+    {
+      "name": "create_event",
+      "description": "Add an event to one calendar you choose, with optional alerts and guests (off unless CALENDAR_WRITE_TO is set)"
+    },
+    {
+      "name": "update_event",
+      "description": "Change an event in that calendar: title, time, place, notes, alerts or guests (off unless CALENDAR_WRITE_TO is set)"
+    },
+    {
+      "name": "delete_event",
+      "description": "Delete an event from that calendar (off unless CALENDAR_WRITE_TO is set)"
     }
   ],
   "tools_generated": false,

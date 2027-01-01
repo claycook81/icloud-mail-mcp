@@ -55,6 +55,9 @@ It works with @icloud.com, @me.com and @mac.com addresses, and with iCloud+ cust
 | `list_calendars` | Lists your iCloud calendars (not Reminders lists), with their colours. |
 | `search_events` | Finds events in a date range (this week by default, at most a year), across all calendars or the ones you name, optionally matching text in the title, location or notes. Repeating events are expanded into their individual dates, including dates that were moved, changed or deleted. Times are shown in your time zone. |
 | `get_event` | Reads one event in full: times, location, notes, organizer, attendees and their replies, alerts and how it repeats. |
+| `create_event` | Adds an event (all-day or timed, with optional place, notes, alerts and guests) to the calendar named in `CALENDAR_WRITE_TO`. The same title at the same start is not added twice. |
+| `update_event` | Changes an event in that calendar; anything not mentioned stays as it is. |
+| `delete_event` | Deletes an event from that calendar. Repeating events only as a whole series, and only when asked to. |
 
 Claude can only use the tools your settings allow: with sending off, the four send tools are
 missing; in read-only mode only the first six mail tools and the calendar tools are available. The
@@ -302,6 +305,7 @@ or contain `${HOME}`, `${DOWNLOADS}`, `${DOCUMENTS}` or `${DESKTOP}`.
 | `MAIL_ALLOW_PERMANENT_DELETE` | Allow permanent delete | `false` | `true` adds `delete_messages_permanently`. |
 | `MAIL_FORWARD_ALWAYS_ALLOW` | Let me always allow forwarding | `false` | `true` drops the always-ask flag (`anthropic/requiresUserInteraction`) from `forward_message`, so Claude can offer *Always allow* for it. |
 | `MAIL_READ_ONLY` | Read-only mode | `false` | Only the reading tools and `download_attachment`. Overrides the two above. |
+| `CALENDAR_WRITE_TO` | – | – | Name or id of the one calendar that `create_event`, `update_event` and `delete_event` may change. Unset: those tools do not exist. Needs `CALENDAR_ENABLED`; off in read-only mode. |
 | `CALENDAR_ENABLED` | Calendar access | `true` | `false` removes the calendar tools (`list_calendars`, `search_events`, `get_event`). They only read, so read-only mode keeps them. |
 | `MAIL_CONFIRM_DIALOG` | Confirm on my Mac before sending or permanently deleting | `false` | Native macOS dialog before every send and permanent delete. |
 | `MAIL_MAX_SENDS_PER_HOUR` | Maximum emails sent per hour | `30` | Rolling limit across all send tools; `0` = unlimited. |

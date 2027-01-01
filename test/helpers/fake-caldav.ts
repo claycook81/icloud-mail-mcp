@@ -24,6 +24,10 @@ export interface FakeCalDavOptions {
   timeRangeIncludesRecurring?: boolean;
   /** Status to answer every request with (e.g. 503). */
   forceStatus?: number;
+  /** Calendars reported without write privileges. */
+  readOnlyCalendars?: string[];
+  /** Every If-Match fails, as when another device changed the event. */
+  changedMeanwhile?: boolean;
 }
 
 function xmlEscape(s: string): string {
@@ -80,7 +84,7 @@ export function fakeCalDav(opts: FakeCalDavOptions): { http: HttpFn; requests: H
                 `<calendar-color xmlns="http://apple.com/ns/ical/" symbolic-color="custom">${c.color}</calendar-color><calendar-order xmlns="http://apple.com/ns/ical/">${c.order}</calendar-order>` +
                 `<C:supported-calendar-component-set xmlns:C="urn:ietf:params:xml:ns:caldav">${c.comps.map((x) => `<C:comp name="${x}"/>`).join('')}</C:supported-calendar-component-set>` +
                 `<getctag xmlns="http://calendarserver.org/ns/">ctag-${c.id}-1</getctag>` +
-                '<current-user-privilege-set><privilege><read/></privilege><privilege><write/></privilege></current-user-privilege-set>',
+                `<current-user-privilege-set><privilege><read/></privilege>${opts.readOnlyCalendars?.includes(c.id) ? '' : '<privilege><write/></privilege>'}</current-user-privilege-set>`,
               '<calendar-description xmlns="urn:ietf:params:xml:ns:caldav"/>',
             )}</response>`,
         ),
@@ -104,6 +108,27 @@ export function fakeCalDav(opts: FakeCalDavOptions): { http: HttpFn; requests: H
             `<response><href>${HOME_PATH}${cal.id}/${o.file}</href>${propstat(`<getetag>"${o.file}-1"</getetag><calendar-data xmlns="urn:ietf:params:xml:ns:caldav">${xmlEscape(o.data)}</calendar-data>`)}</response>`,
         ),
       );
+    }
+    const putTo = CALENDARS.find((c) => url.pathname.startsWith(`${HOME_PATH}${c.id}/`));
+    if (req.method === 'PUT' && putTo) {
+      const file = url.pathname.slice(`${HOME_PATH}${putTo.id}/`.length);
+      const existing = opts.objects.find((o) => o.calendar === putTo.id && o.file === file);
+      if (req.headers['If-Match'] !== undefined) {
+        if (!existing || opts.changedMeanwhile || req.headers['If-Match'] !== `"${file}-1"`) return { status: 412, headers: {}, body: '' };
+        existing.data = body;
+        return { status: 204, headers: {}, body: '' };
+      }
+      if (req.headers['If-None-Match'] !== '*') return { status: 400, headers: {}, body: 'unconditional PUT' };
+      if (existing) return { status: 412, headers: {}, body: '' };
+      opts.objects.push({ calendar: putTo.id, file, data: body } as CalendarFixture);
+      return { status: 201, headers: {}, body: '' };
+    }
+    if (req.method === 'DELETE' && putTo) {
+      const i = opts.objects.findIndex((o) => url.pathname === `${HOME_PATH}${o.calendar}/${o.file}`);
+      if (i < 0) return { status: 404, headers: {}, body: '' };
+      if (opts.changedMeanwhile || req.headers['If-Match'] !== `"${opts.objects[i]?.file}-1"`) return { status: 412, headers: {}, body: '' };
+      opts.objects.splice(i, 1);
+      return { status: 204, headers: {}, body: '' };
     }
     if (req.method === 'GET') {
       const o = opts.objects.find((x) => url.pathname === `${HOME_PATH}${x.calendar}/${x.file}`);

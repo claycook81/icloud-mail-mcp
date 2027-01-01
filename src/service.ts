@@ -467,7 +467,7 @@ export class MailService {
         max_recipients: c.maxRecipients,
       },
       limits: { max_body_chars: c.maxBodyChars, max_attachment_mb: c.maxAttachmentMb, operation_timeout_seconds: c.operationTimeoutSeconds },
-      ...(f.calendar ? { calendar: { server: c.caldavUrl, login: c.email || null, calendar_home: this.calendar.client.homeUrl, access: 'read-only' } } : {}),
+      ...(f.calendar ? { calendar: { server: c.caldavUrl, login: c.email || null, calendar_home: this.calendar.client.homeUrl, access: f.calendarWrite ? 'read; create, change and delete events in one calendar' : 'read-only', ...(f.calendarWrite ? { write_to: c.calendarWriteTo } : {}) } } : {}),
       runtime: c.runtime,
       ...(c.runtime === 'cloud'
         ? { attachments: 'Downloaded attachments are returned inline (images and text); the cloud version has no disk, so files cannot be saved or attached from disk.' }

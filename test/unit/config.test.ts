@@ -248,9 +248,9 @@ describe('allowed From set', () => {
 describe('effective features', () => {
   it('read-only overrides send and permanent delete', () => {
     const { config } = load({ ICLOUD_EMAIL: 'me@icloud.com', MAIL_READ_ONLY: 'yes', MAIL_ALLOW_SEND: 'true', MAIL_ALLOW_PERMANENT_DELETE: '1' });
-    expect(effectiveFeatures(config)).toEqual({ readOnly: true, send: false, permanentDelete: false, drafts: false, mailboxChanges: false, calendar: true });
+    expect(effectiveFeatures(config)).toEqual({ readOnly: true, send: false, permanentDelete: false, drafts: false, mailboxChanges: false, calendar: true, calendarWrite: false });
     const rw = load({ ICLOUD_EMAIL: 'me@icloud.com', MAIL_ALLOW_SEND: 'no', MAIL_ALLOW_PERMANENT_DELETE: 'true' }).config;
-    expect(effectiveFeatures(rw)).toEqual({ readOnly: false, send: false, permanentDelete: true, drafts: true, mailboxChanges: true, calendar: true });
+    expect(effectiveFeatures(rw)).toEqual({ readOnly: false, send: false, permanentDelete: true, drafts: true, mailboxChanges: true, calendar: true, calendarWrite: false });
   });
 
   it('reads CALENDAR_ENABLED and CALDAV_URL', () => {

@@ -400,7 +400,9 @@ export interface PersonInfo {
 
 function person(prop: InstanceType<typeof ICAL.Property>): PersonInfo {
   const value = String(prop.getFirstValue() ?? '');
-  const email = /^mailto:/i.test(value) ? value.slice(7) : value.includes('@') ? value : null;
+  // iCloud may replace the address with a path and put the email in a parameter.
+  const param = prop.getParameter('email');
+  const email = /^mailto:/i.test(value) ? value.slice(7) : value.includes('@') ? value : typeof param === 'string' ? param : null;
   const cn = prop.getParameter('cn');
   const name = typeof cn === 'string' && cn ? cn : null;
   return { name, email: email || null };

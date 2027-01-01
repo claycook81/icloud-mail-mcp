@@ -1,6 +1,6 @@
 /**
- * CalendarService: the read-only calendar tools' domain layer (list_calendars, search_events,
- * get_event). It owns the CalDAV client for one login and lives inside MailService, so the cloud
+ * CalendarService: the calendar tools' domain layer (list_calendars, search_events, get_event, and
+ * create_event, update_event, delete_event for the one calendar in CALENDAR_WRITE_TO). It owns the CalDAV client for one login and lives inside MailService, so the cloud
  * handler's per-login service cache keeps discovery and caches warm too.
  *
  * Range searches send two REPORTs per calendar: a time-range query (widened by a day on each side,
@@ -18,7 +18,8 @@ import { addDays, formatCalendarDate, formatDateISO, todayIn, zonedMidnight, typ
 import { redact, type Logger } from '../log.js';
 import { sanitizeInline } from '../safety/untrusted.js';
 import { CalDavClient, type CalendarInfo, type CalendarObject, type HttpFn } from './caldav.js';
-import { expandObject, findOccurrence, parseObject, seriesOccurrence, textProp, wallTimeToMs, type Occurrence, type ParsedObject } from './ical.js';
+import { editedEventData, eventUid, newEventData, normalizeTitle, type EventFields, type When } from './edit.js';
+import { expandObject, findOccurrence, organizerOf, parseObject, seriesOccurrence, textProp, wallTimeToMs, type Occurrence, type ParsedObject } from './ical.js';
 
 /** Longest range one search may cover. */
 export const MAX_RANGE_DAYS = 366;
@@ -90,6 +91,23 @@ export interface EventView {
   overrideCount: number;
   timezone: string;
   maxNotesChars: number;
+}
+
+export interface EventInput {
+  title?: string | undefined;
+  start?: string | undefined;
+  end?: string | undefined;
+  location?: string | undefined;
+  notes?: string | undefined;
+  alerts?: number[] | undefined;
+  guests?: string[] | undefined;
+}
+
+export interface ChangeResult {
+  result: 'created' | 'already there' | 'updated' | 'deleted';
+  /** The event as it is now (for a deletion: as it was). */
+  event: EventSummary;
+  note?: string;
 }
 
 /** Untrusted calendar text as one safe line (no line breaks, invisible characters or markers). */
@@ -340,5 +358,112 @@ export class CalendarService {
       // The event itself was read; the calendar name is only a label.
     }
     return { calendar, occurrence, modified, overrideCount: parsed.overrides.length, timezone: tz, maxNotesChars: this.config.maxBodyChars };
+  }
+
+  /** The one calendar CALENDAR_WRITE_TO names; refuses when it is missing, ambiguous or not writable. */
+  private async writeTarget(): Promise<CalendarInfo> {
+    const wanted = this.config.calendarWriteTo;
+    if (!wanted || this.config.readOnly) throw new MailError('CONFIG', 'Changing events is off (CALENDAR_WRITE_TO is not set, or read-only mode is on).');
+    const matches = this.select(await this.calendars(true), [wanted]);
+    if (matches.length !== 1) throw new MailError('CONFIG', `CALENDAR_WRITE_TO ("${oneLine(wanted, 100)}") matches ${matches.length} calendars; set it to the calendar's id from list_calendars.`);
+    const target = matches[0] as CalendarInfo;
+    if (target.readOnly) throw new MailError('FORBIDDEN', `"${oneLine(target.name, 100)}" is shared read-only, so its events cannot be changed.`);
+    return target;
+  }
+
+  /** start/end from the caller; without an end: one day, one hour, or the length the event had. */
+  private when(start: string, end: string | undefined, lengthMs?: number): When {
+    const tz = this.config.timezone;
+    const isDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s.trim());
+    const from = parseBound(start, 'start', tz, false);
+    if (end !== undefined && isDate(end) !== isDate(start)) throw new MailError('INVALID_INPUT', 'start and end must both be dates (all-day) or both have a time.');
+    if (isDate(start)) {
+      const day = (s: string): CalendarDate => {
+        const [year, month, d] = s.trim().split('-').map(Number) as [number, number, number];
+        return { year, month, day: d };
+      };
+      const first = day(start);
+      if (end !== undefined) parseBound(end, 'end', tz, true);
+      const last = end !== undefined ? day(end) : addDays(first, lengthMs ? Math.max(0, Math.round(lengthMs / DAY_MS) - 1) : 0);
+      if (formatCalendarDate(last) < formatCalendarDate(first)) throw new MailError('INVALID_INPUT', 'end must not be before start.');
+      return { allDay: true, first, last };
+    }
+    const endMs = end !== undefined ? parseBound(end, 'end', tz, true).ms : from.ms + (lengthMs ?? 3_600_000);
+    if (endMs < from.ms) throw new MailError('INVALID_INPUT', 'end must not be before start.');
+    return { allDay: false, startMs: from.ms, endMs };
+  }
+
+  private changed(): void {
+    this.calendarCache = null;
+    this.recurringCache.clear();
+  }
+
+  private summaryOf(target: CalendarInfo, href: string, data: string): { event: EventSummary; occ: Occurrence } {
+    const occ = seriesOccurrence(parseObject(href, data), this.config.timezone);
+    return { event: this.summary(target, occ), occ };
+  }
+
+  async createEvent(input: EventInput & { title: string; start: string }): Promise<ChangeResult> {
+    this.assertConfigured();
+    if (!oneLine(input.title, 200)) throw new MailError('INVALID_INPUT', 'title must contain visible text.');
+    const when = this.when(input.start, input.end);
+    const target = await this.writeTarget();
+    const day = when.allDay ? formatCalendarDate(when.first) : (formatDateISO(when.startMs, this.config.timezone) ?? '').slice(0, 10);
+    const start = when.allDay ? day : formatDateISO(when.startMs, this.config.timezone);
+    const sameDay = await this.searchEvents({ start: day, end: day, calendars: [target.href], limit: 500 });
+    const same = sameDay.events.find((e) => e.start === start && normalizeTitle(e.title) === normalizeTitle(input.title));
+    if (same) return { result: 'already there', event: same };
+    const fields: EventFields = { ...input, when };
+    const uid = eventUid(target.id, input.title, when);
+    const data = newEventData(uid, fields, this.config.email, this.now());
+    const { href, created } = await this.client.createObject(target, `${uid}.ics`, data);
+    this.changed();
+    if (!created) {
+      const existing = await this.client.getObject(href);
+      return { result: 'already there', event: this.summaryOf(target, href, existing.data).event, note: 'This event was created before and has been changed since; it was left as it is.' };
+    }
+    return { result: 'created', event: this.summaryOf(target, href, data).event };
+  }
+
+  /** Read an event for changing: in the chosen calendar, the one the caller means, and the user's own. */
+  private async editable(href: string, currentTitle: string): Promise<{ target: CalendarInfo; object: CalendarObject; event: EventSummary; occ: Occurrence }> {
+    this.assertConfigured();
+    const target = await this.writeTarget();
+    const object = await this.client.getObject(href);
+    if (!object.href.startsWith(target.href)) throw new MailError('FORBIDDEN', `This event is not in "${oneLine(target.name, 100)}", the only calendar that may be changed.`);
+    const { event, occ } = this.summaryOf(target, object.href, object.data);
+    if (normalizeTitle(event.title) !== normalizeTitle(currentTitle)) throw new MailError('CONFLICT', `The event at this href is "${event.title}", not "${oneLine(currentTitle, 200)}"; nothing was changed. Search again to get the right href.`);
+    const organizer = organizerOf(occ.component);
+    if (organizer && ![this.config.email, ...this.config.ownAddresses].some((a) => a.toLowerCase() === organizer.email?.toLowerCase())) {
+      throw new MailError('FORBIDDEN', 'Someone else organizes this event, so it can only be changed or declined in the Calendar app.');
+    }
+    return { target, object, event, occ };
+  }
+
+  async updateEvent(params: { href: string; currentTitle: string; wholeSeries?: boolean | undefined; changes: EventInput }): Promise<ChangeResult> {
+    const { changes } = params;
+    if (!Object.values(changes).some((v) => v !== undefined)) throw new MailError('INVALID_INPUT', 'Say what to change.');
+    if (changes.title !== undefined && !oneLine(changes.title, 200)) throw new MailError('INVALID_INPUT', 'title must contain visible text.');
+    if (changes.end !== undefined && changes.start === undefined) throw new MailError('INVALID_INPUT', 'Give start together with end.');
+    const { target, object, occ } = await this.editable(params.href, params.currentTitle);
+    if (occ.recurring) {
+      if (!params.wholeSeries) throw new MailError('INVALID_INPUT', 'This event repeats and only the whole series can be changed here; set whole_series if that is what the user wants, or change one date in the Calendar app.');
+      if (changes.start !== undefined || changes.guests !== undefined) throw new MailError('INVALID_INPUT', 'The time and guests of a repeating event can only be changed in the Calendar app.');
+    }
+    const { start, end, ...rest } = changes;
+    const newIsDate = start !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(start.trim());
+    const fields: EventFields = { ...rest, ...(start !== undefined ? { when: this.when(start, end, newIsDate === occ.allDay ? occ.endMs - occ.startMs : undefined) } : {}) };
+    const data = editedEventData(object.data, fields, this.config.email, this.now());
+    await this.client.changeObject(object, data);
+    this.changed();
+    return { result: 'updated', event: this.summaryOf(target, object.href, data).event };
+  }
+
+  async deleteEvent(params: { href: string; currentTitle: string; wholeSeries?: boolean | undefined }): Promise<ChangeResult> {
+    const { object, event, occ } = await this.editable(params.href, params.currentTitle);
+    if (occ.recurring && !params.wholeSeries) throw new MailError('INVALID_INPUT', 'This event repeats and deleting it removes every date; set whole_series if that is what the user wants, or delete one date in the Calendar app.');
+    await this.client.changeObject(object, null);
+    this.changed();
+    return { result: 'deleted', event };
   }
 }
